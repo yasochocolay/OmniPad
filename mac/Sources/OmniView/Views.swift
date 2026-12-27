@@ -39,16 +39,8 @@ struct RootView: View {
 
     private var hasControls: Bool { engine.phase == .live || engine.phase == .noSignal }
 
-    @ViewBuilder private var picture: some View {
-        #if DEBUG
-        if engine.isPreview {
-            LinearGradient(colors: [.orange, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
-        } else {
-            VideoView(session: engine.session)
-        }
-        #else
-        VideoView(session: engine.session)
-        #endif
+    private var picture: some View {
+        VideoView(display: engine.display, session: engine.session, usesSystemPreview: engine.usesSystemPreview)
     }
 }
 

@@ -36,7 +36,11 @@ final class CaptureEngine: NSObject, ObservableObject {
     @Published var volume: Double { didSet { save(volume, "volume"); applyVolume() } }
     @Published var isMuted = false { didSet { applyVolume() } }
 
+    /// True when the card's frames cannot be drawn directly and the system's preview takes over.
+    @Published private(set) var usesSystemPreview = false
+
     let session = AVCaptureSession()
+    let display = LiveDisplay()
 
     private struct Configuration: Equatable {
         let sourceID: String
@@ -51,6 +55,8 @@ final class CaptureEngine: NSObject, ObservableObject {
     private let queue = DispatchQueue(label: "omniview.session", qos: .userInteractive)
     private let frameQueue = DispatchQueue(label: "omniview.frames", qos: .userInteractive)
     private let meter = FrameRateMeter()
+    /// Apart from the picture: in a shared session, macOS may hold frames back to keep them in step with the sound.
+    private let audioSession = AVCaptureSession()
     private var audioPreview: AVCaptureAudioPreviewOutput?  // only used on `queue`
     private var current: Configuration?
     private var startedAt: TimeInterval?
@@ -66,6 +72,9 @@ final class CaptureEngine: NSObject, ObservableObject {
         audioChoice = AudioChoice(stored: defaults.string(forKey: "audio"))
         volume = defaults.object(forKey: "volume") as? Double ?? 1
         super.init()
+        display.onUnsupported = { [weak self] in
+            DispatchQueue.main.async { self?.usesSystemPreview = true }
+        }
     }
 
     // MARK: - Life cycle
@@ -76,6 +85,7 @@ final class CaptureEngine: NSObject, ObservableObject {
             center.addObserver(self, selector: #selector(devicesChanged(_:)), name: name, object: nil)
         }
         center.addObserver(self, selector: #selector(sessionFailed(_:)), name: .AVCaptureSessionRuntimeError, object: session)
+        center.addObserver(self, selector: #selector(soundFailed), name: .AVCaptureSessionRuntimeError, object: audioSession)
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(macWokeUp), name: NSWorkspace.didWakeNotification, object: nil)
 
@@ -181,38 +191,29 @@ final class CaptureEngine: NSObject, ObservableObject {
     }
 
     private func configure(_ mode: VideoMode, video: AVCaptureDevice, audio: AVCaptureDevice?, volume: Float) throws {
-        if session.isRunning { session.stopRunning() }
-        meter.reset()
+        stopEverything()
 
         session.beginConfiguration()
         do {
             defer { session.commitConfiguration() }
-            session.inputs.forEach(session.removeInput)
-            session.outputs.forEach(session.removeOutput)
-            audioPreview = nil
-
             let input = try AVCaptureDeviceInput(device: video)
             guard session.canAddInput(input) else {
                 throw CaptureError(errorDescription: "Impossible d'ouvrir « \(video.localizedName) ».")
             }
             session.addInput(input)
 
-            // Only counts frames, in the card's own format, so it costs no conversion.
-            let counter = AVCaptureVideoDataOutput()
-            counter.videoSettings = [:]
-            counter.alwaysDiscardsLateVideoFrames = true
-            counter.setSampleBufferDelegate(self, queue: frameQueue)
-            if session.canAddOutput(counter) { session.addOutput(counter) }
-
-            // Sound is optional: the picture still opens if the sound input is refused or busy.
-            if let audio = audio, let audioInput = try? AVCaptureDeviceInput(device: audio), session.canAddInput(audioInput) {
-                session.addInput(audioInput)
-                let preview = AVCaptureAudioPreviewOutput()
-                preview.volume = volume
-                if session.canAddOutput(preview) {
-                    session.addOutput(preview)
-                    audioPreview = preview
-                }
+            let frames = AVCaptureVideoDataOutput()
+            frames.alwaysDiscardsLateVideoFrames = true
+            frames.setSampleBufferDelegate(self, queue: frameQueue)
+            guard session.canAddOutput(frames) else {
+                throw CaptureError(errorDescription: "Impossible de lire l'image de « \(video.localizedName) ».")
+            }
+            session.addOutput(frames)
+            // The card's own format when the screen can draw it, so that nothing is converted on the way.
+            let native = Self.drawableFormats.first { Self.fourCC($0) == mode.pixelFormat }
+            let wanted = native ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            if frames.availableVideoPixelFormatTypes.contains(wanted) {
+                frames.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: wanted]
             }
         }
 
@@ -225,6 +226,37 @@ final class CaptureEngine: NSObject, ObservableObject {
             throw CaptureError(errorDescription: "« \(video.localizedName) » ne démarre pas. Une autre app l'utilise peut-être.")
         }
         if video.activeFormat != video.formats[mode.formatIndex] { try Self.select(mode, on: video) }
+
+        if let audio = audio { startSound(from: audio, volume: volume) }
+    }
+
+    /// Sound is optional: the picture stays on if the sound input is refused or busy.
+    private func startSound(from device: AVCaptureDevice, volume: Float) {
+        guard let input = try? AVCaptureDeviceInput(device: device) else { return }
+        let output = AVCaptureAudioPreviewOutput()
+        output.volume = volume
+        audioSession.beginConfiguration()
+        if audioSession.canAddInput(input) { audioSession.addInput(input) }
+        if audioSession.canAddOutput(output) {
+            audioSession.addOutput(output)
+            audioPreview = output
+        }
+        audioSession.commitConfiguration()
+        audioSession.startRunning()
+    }
+
+    /// Stops both sessions and empties them. Runs on `queue`.
+    private func stopEverything() {
+        for item in [session, audioSession] {
+            if item.isRunning { item.stopRunning() }
+            item.beginConfiguration()
+            item.inputs.forEach(item.removeInput)
+            item.outputs.forEach(item.removeOutput)
+            item.commitConfiguration()
+        }
+        audioPreview = nil
+        frameQueue.sync { display.clear() }
+        meter.reset()
     }
 
     private static func select(_ mode: VideoMode, on device: AVCaptureDevice) throws {
@@ -248,15 +280,7 @@ final class CaptureEngine: NSObject, ObservableObject {
         measuredFPS = 0
         startedAt = nil
         keepAwake(false)
-        queue.async { [self] in
-            if session.isRunning { session.stopRunning() }
-            session.beginConfiguration()
-            session.inputs.forEach(session.removeInput)
-            session.outputs.forEach(session.removeOutput)
-            session.commitConfiguration()
-            audioPreview = nil
-            meter.reset()
-        }
+        queue.async { self.stopEverything() }
     }
 
     private func retryLater(_ message: String) {
@@ -299,6 +323,12 @@ final class CaptureEngine: NSObject, ObservableObject {
         DispatchQueue.main.async {
             guard self.current != nil else { return }
             self.retryLater(error?.localizedDescription ?? "La capture s'est interrompue.")
+        }
+    }
+
+    @objc private func soundFailed() {
+        queue.asyncAfter(deadline: .now() + 1) { [self] in
+            if audioPreview != nil, !audioSession.isRunning { audioSession.startRunning() }
         }
     }
 
@@ -353,6 +383,7 @@ final class CaptureEngine: NSObject, ObservableObject {
 
     #if DEBUG
     private(set) var isPreview = false
+    private lazy var pattern = TestPattern()
 
     /// Shows the interface as if a card were connected, to check its look without one.
     func startPreview(_ phase: Phase) {
@@ -369,19 +400,38 @@ final class CaptureEngine: NSObject, ObservableObject {
         activeAudio = audio
         measuredFPS = 60
         self.phase = phase
+        guard phase == .live else { return }
+        pattern.start(on: frameQueue) { [weak self] in self?.receive($0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
+            let fps = Int(meter.fps(now: ProcessInfo.processInfo.systemUptime).rounded())
+            let status = display.layer.status == .rendering ? "rendering" : "not rendering"
+            print("display: \(status), \(fps) fps, system preview: \(usesSystemPreview)")
+            fflush(stdout)
+        }
     }
     #endif
 }
 
 extension CaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+    private func receive(_ frame: CMSampleBuffer) {
+        display.show(frame)
         meter.frameArrived(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        receive(sampleBuffer)
     }
 }
 
 // MARK: - Devices
 
 private extension CaptureEngine {
+    static let drawableFormats: [OSType] = [
+        kCVPixelFormatType_422YpCbCr8, kCVPixelFormatType_422YpCbCr8_yuvs,
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        kCVPixelFormatType_32BGRA,
+    ]
+
     static func videoDevices() -> [AVCaptureDevice] {
         var type = AVCaptureDevice.DeviceType.externalUnknown
         #if compiler(>=5.9)

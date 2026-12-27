@@ -57,6 +57,10 @@ La roue dentée permet de changer de source, de qualité ou d'entrée son.
 - **Écran noir** : HDCP est encore actif sur la PS5 (voir plus haut).
 - **Pastille orange, 30 fps** : branche la carte sur un port USB 3, sans hub, avec le câble fourni.
   Si « 1080p · 60 fps » n'est pas dans la liste Qualité, la carte ne sait pas le faire.
+- **Délai entre la manette et l'image** : OmniView affiche chaque image dès qu'elle arrive, mais la carte ajoute
+  son propre délai. Pour le réduire : port USB 3 sans hub, qualité « 1080p · 60 fps », plein écran.
+  Pour un jeu rapide, branche une télé ou un moniteur sur la sortie HDMI (OUT) de la carte, si elle en a une,
+  et joue sur cet écran : il n'a pas ce délai.
 - **Pas de son** : choisis l'entrée de la carte dans la roue dentée. Si un casque est branché sur la manette,
   la PS5 lui envoie le son et la carte ne reçoit rien.
 - **Couleurs délavées** : désactive le HDR sur la PS5, *Paramètres › Écran et vidéo*.

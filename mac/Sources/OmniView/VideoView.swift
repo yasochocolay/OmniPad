@@ -1,34 +1,51 @@
 import AVFoundation
 import SwiftUI
 
-/// The picture itself: the system's preview layer, drawn by the GPU straight from the card.
+/// The picture itself.
 struct VideoView: NSViewRepresentable {
+    let display: LiveDisplay
     let session: AVCaptureSession
+    /// Falls back to the system's own preview, slower, for cards whose frames cannot be drawn directly.
+    let usesSystemPreview: Bool
 
-    func makeNSView(context: Context) -> VideoSurface { VideoSurface(session: session) }
-    func updateNSView(_ view: VideoSurface, context: Context) {}
+    func makeNSView(context: Context) -> VideoSurface { VideoSurface(picture: display.layer) }
+
+    func updateNSView(_ view: VideoSurface, context: Context) {
+        if usesSystemPreview { view.useSystemPreview(of: session) }
+    }
 }
 
 final class VideoSurface: NSView {
-    private let preview: AVCaptureVideoPreviewLayer
+    private var picture: CALayer
+    private var isSystemPreview = false
 
-    init(session: AVCaptureSession) {
-        preview = AVCaptureVideoPreviewLayer(session: session)
+    init(picture: CALayer) {
+        self.picture = picture
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
-        preview.videoGravity = .resizeAspect
-        layer?.addSublayer(preview)
+        layer?.addSublayer(picture)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    func useSystemPreview(of session: AVCaptureSession) {
+        guard !isSystemPreview else { return }
+        isSystemPreview = true
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspect
+        picture.removeFromSuperlayer()
+        picture = preview
+        layer?.addSublayer(preview)
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        preview.frame = bounds
+        picture.frame = bounds
         CATransaction.commit()
     }
 
