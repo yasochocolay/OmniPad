@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" gradientUnits="userSpaceOnUse" cx="512" cy="330" r="640">
+      <stop offset="0" stop-color="#4735BD"/>
+      <stop offset="0.55" stop-color="#1F1963"/>
+      <stop offset="1" stop-color="#0A0920"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22E1FF"/>
+      <stop offset="0.5" stop-color="#7B6CFF"/>
+      <stop offset="1" stop-color="#FF4FD8"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D9DDF5"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <!-- screen -->
+  <rect x="212" y="282" width="600" height="380" rx="52" fill="#0A0920" fill-opacity="0.55"
+        stroke="url(#ring)" stroke-width="26" filter="url(#glow)"/>
+  <rect x="392" y="744" width="240" height="28" rx="14" fill="url(#ring)"/>
+  <!-- OmniPad gamepad silhouette -->
+  <g transform="translate(512 474) scale(0.98) translate(-256 -290)">
+    <path d="M150 198 C 120 198 100 222 92 258 L 72 352 C 65 390 92 412 118 394 L 166 350
+             C 210 330 302 330 346 350 L 394 394
+             C 420 412 447 390 440 352 L 420 258 C 412 222 392 198 362 198 C 330 190 182 190 150 198 Z" fill="url(#pad)"/>
+    <g fill="#2A2266">
+      <rect x="160" y="228" width="26" height="72" rx="6"/>
+      <rect x="137" y="251" width="72" height="26" rx="6"/>
+    </g>
+    <circle cx="340" cy="234" r="15" fill="#22E1FF"/>
+    <circle cx="370" cy="264" r="15" fill="#FF4FD8"/>
+    <circle cx="310" cy="264" r="15" fill="#7B6CFF"/>
+    <circle cx="340" cy="294" r="15" fill="#2A2266"/>
+  </g>
+</svg>

@@ -1,0 +1,83 @@
+name: OmniView (macOS)
+
+on:
+  push:
+    paths: ["mac/**", ".github/workflows/omniview-mac.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: mac
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for Apple silicon and Intel
+        run: ./build.sh --universal
+
+      - name: Check architectures, minimum system and signature
+        run: |
+          bin=build/OmniView.app/Contents/MacOS/OmniView
+          lipo "$bin" -verify_arch arm64 x86_64
+          vtool -show-build "$bin" | tee /dev/stderr | grep -c "minos 12.0" | grep -qx 2
+          plutil -lint build/OmniView.app/Contents/Info.plist
+          codesign --verify --strict --verbose=2 build/OmniView.app
+
+      - name: Launch the app
+        run: |
+          mkdir -p shots
+          open build/OmniView.app
+          sleep 6
+          pgrep -x OmniView
+          screencapture -x shots/launch.png
+          pkill -x OmniView
+
+      - name: Package
+        run: ditto -c -k --keepParent build/OmniView.app OmniView.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniView
+          path: mac/OmniView.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-screenshot
+          path: mac/shots
+
+  interface:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: swift test
+
+      - name: Screenshots of each screen (debug build, no capture card)
+        run: |
+          swift build --product OmniView
+          app="$(swift build --show-bin-path)/OmniView"
+          mkdir -p shots
+          for screen in nosource live settings nosignal; do
+            OMNIVIEW_PREVIEW=$screen "$app" &
+            sleep 5
+            screencapture -x "shots/$screen.png"
+            kill $!
+            wait $! || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: interface-screenshots
+          path: mac/shots
