@@ -15,7 +15,12 @@ defaults:
 
 jobs:
   app:
-    runs-on: macos-15
+    # GitHub is often short of one kind of Mac: both build the same universal app, either one is enough.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -49,14 +54,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OmniView
+          name: OmniView-${{ matrix.runner }}
           path: mac/OmniView.zip
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: launch-screenshot
+          name: launch-screenshot-${{ matrix.runner }}
           path: mac/shots
 
       - name: Unit tests
@@ -99,5 +104,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: interface-screenshots
+          name: interface-screenshots-${{ matrix.runner }}
           path: mac/shots
