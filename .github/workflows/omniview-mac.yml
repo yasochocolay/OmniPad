@@ -14,7 +14,7 @@ defaults:
 
 jobs:
   app:
-    runs-on: macos-15-intel  # shorter queue than Apple silicon; the build covers both
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -53,12 +53,6 @@ jobs:
         with:
           name: launch-screenshot
           path: mac/shots
-
-  interface:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
 
       - name: Unit tests
         run: swift test
